@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
-import type { Menu, MenuSet } from "@/lib/supabase";
+import type { Menu, MenuSet, DailyMenu } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import dynamic from "next/dynamic";
@@ -11,9 +11,10 @@ const ImageCropper = dynamic(() => import("@/components/ImageCropper"), { ssr: f
 
 export default function AdminDashboard() {
   const router = useRouter();
-  const [activeSection, setActiveSection] = useState<"plats" | "sets">("plats");
+  const [activeSection, setActiveSection] = useState<"plats" | "sets" | "calendar">("plats");
   const [menus, setMenus] = useState<Menu[]>([]);
   const [sets, setSets] = useState<(MenuSet & { items: Menu[] })[]>([]);
+  const [dailyMenus, setDailyMenus] = useState<(DailyMenu & { items: Menu[] })[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<Menu | null>(null);
@@ -39,6 +40,14 @@ export default function AdminDashboard() {
   const [comboPrice, setComboPrice] = useState("");
   const [comboAvail, setComboAvail] = useState(true);
   const [selectedMenuIds, setSelectedMenuIds] = useState<string[]>([]);
+
+  // Daily menu form state
+  const [showDailyForm, setShowDailyForm] = useState(false);
+  const [editingDaily, setEditingDaily] = useState<(DailyMenu & { items: Menu[] }) | null>(null);
+  const [dailyDate, setDailyDate] = useState("");
+  const [dailyTitle, setDailyTitle] = useState("");
+  const [dailyDesc, setDailyDesc] = useState("");
+  const [dailyMenuIds, setDailyMenuIds] = useState<string[]>([]);
 
   const fetchMenus = useCallback(async () => {
     const { data } = await supabase
@@ -72,15 +81,39 @@ export default function AdminDashboard() {
     }
   }, []);
 
+  const fetchDailyMenus = useCallback(async () => {
+    const { data: dms } = await supabase
+      .from("daily_menus")
+      .select("*")
+      .order("date", { ascending: false });
+
+    if (dms && dms.length > 0) {
+      const { data: items } = await supabase
+        .from("daily_menu_items")
+        .select("*, menu:menus(*)")
+        .in("daily_menu_id", dms.map((d: DailyMenu) => d.id));
+
+      const enriched = (dms as DailyMenu[]).map((dm) => ({
+        ...dm,
+        items: (items || [])
+          .filter((i: { daily_menu_id: string; menu?: Menu }) => i.daily_menu_id === dm.id && i.menu)
+          .map((i: { menu: Menu }) => i.menu),
+      }));
+      setDailyMenus(enriched);
+    } else {
+      setDailyMenus([]);
+    }
+  }, []);
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session) {
         router.push("/admin");
         return;
       }
-      Promise.all([fetchMenus(), fetchSets()]).then(() => setLoading(false));
+      Promise.all([fetchMenus(), fetchSets(), fetchDailyMenus()]).then(() => setLoading(false));
     });
-  }, [router, fetchMenus, fetchSets]);
+  }, [router, fetchMenus, fetchSets, fetchDailyMenus]);
 
   // ---- Menu CRUD ----
 
@@ -286,6 +319,75 @@ export default function AdminDashboard() {
     fetchSets();
   }
 
+  // ---- Daily Menu CRUD ----
+
+  function resetDailyForm() {
+    setDailyDate("");
+    setDailyTitle("");
+    setDailyDesc("");
+    setDailyMenuIds([]);
+    setEditingDaily(null);
+    setShowDailyForm(false);
+    setUploadError("");
+  }
+
+  function startEditDaily(dm: DailyMenu & { items: Menu[] }) {
+    setEditingDaily(dm);
+    setDailyDate(dm.date);
+    setDailyTitle(dm.title);
+    setDailyDesc(dm.description || "");
+    setDailyMenuIds(dm.items.map((i) => i.id));
+    setShowDailyForm(true);
+    setUploadError("");
+  }
+
+  function toggleMenuInDaily(menuId: string) {
+    setDailyMenuIds((prev) =>
+      prev.includes(menuId) ? prev.filter((id) => id !== menuId) : [...prev, menuId]
+    );
+  }
+
+  async function handleDailySubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setUploadError("");
+
+    const data = { date: dailyDate, title: dailyTitle, description: dailyDesc };
+
+    let dmId: string;
+
+    if (editingDaily) {
+      const { error } = await supabase.from("daily_menus").update(data).eq("id", editingDaily.id);
+      if (error) { setUploadError(`Erreur : ${error.message}`); setSaving(false); return; }
+      dmId = editingDaily.id;
+      await supabase.from("daily_menu_items").delete().eq("daily_menu_id", dmId);
+    } else {
+      const { data: created, error } = await supabase.from("daily_menus").insert(data).select().single();
+      if (error || !created) { setUploadError(`Erreur : ${error?.message}`); setSaving(false); return; }
+      dmId = created.id;
+    }
+
+    if (dailyMenuIds.length > 0) {
+      const items = dailyMenuIds.map((menu_id) => ({ daily_menu_id: dmId, menu_id }));
+      await supabase.from("daily_menu_items").insert(items);
+    }
+
+    resetDailyForm();
+    setSaving(false);
+    fetchDailyMenus();
+  }
+
+  async function handleDeleteDaily(id: string) {
+    if (!confirm("Supprimer ce menu du jour ?")) return;
+    await supabase.from("daily_menus").delete().eq("id", id);
+    fetchDailyMenus();
+  }
+
+  function formatDateFr(dateStr: string) {
+    const d = new Date(dateStr + "T00:00:00");
+    return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  }
+
   async function handleLogout() {
     await supabase.auth.signOut();
     router.push("/admin");
@@ -333,6 +435,16 @@ export default function AdminDashboard() {
           }`}
         >
           📋 Menus Complets
+        </button>
+        <button
+          onClick={() => setActiveSection("calendar")}
+          className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+            activeSection === "calendar"
+              ? "bg-teal-dark text-white"
+              : "bg-white text-teal-dark border border-teal-dark/20"
+          }`}
+        >
+          📅 Calendrier
         </button>
       </div>
 
@@ -609,6 +721,124 @@ export default function AdminDashboard() {
                       <button onClick={() => startEditSet(set)}
                         className="text-teal-dark hover:bg-teal-light px-3 py-1 rounded-lg text-sm transition-colors">Modifier</button>
                       <button onClick={() => handleDeleteSet(set.id)}
+                        className="text-red-indo hover:bg-red-50 px-3 py-1 rounded-lg text-sm transition-colors">Supprimer</button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ==================== CALENDRIER ==================== */}
+      {activeSection === "calendar" && (
+        <>
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-lg font-bold text-teal-dark">Menus du Jour</h2>
+            <button
+              onClick={() => { resetDailyForm(); setShowDailyForm(true); }}
+              className="bg-teal-dark hover:bg-teal-medium text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              + Nouveau menu du jour
+            </button>
+          </div>
+
+          {showDailyForm && (
+            <div className="bg-white rounded-xl shadow-lg p-6 mb-8">
+              <h3 className="text-lg font-bold text-teal-dark mb-4">
+                {editingDaily ? "Modifier le menu du jour" : "Ajouter un menu du jour"}
+              </h3>
+              <form onSubmit={handleDailySubmit} className="space-y-4">
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Date *</label>
+                    <input type="date" value={dailyDate} onChange={(e) => setDailyDate(e.target.value)} required
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-medium" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Titre *</label>
+                    <input type="text" value={dailyTitle} onChange={(e) => setDailyTitle(e.target.value)} required
+                      placeholder="Ex : Menu du Vendredi"
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-medium" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                  <textarea value={dailyDesc} onChange={(e) => setDailyDesc(e.target.value)} rows={2}
+                    placeholder="Ex : Spécialités de la maison..."
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-medium" />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Plats du jour ({dailyMenuIds.length} sélectionné{dailyMenuIds.length > 1 ? "s" : ""})
+                  </label>
+                  <div className="border border-gray-200 rounded-lg max-h-60 overflow-y-auto">
+                    {menus.length === 0 ? (
+                      <p className="p-4 text-gray-400 text-sm text-center">Aucun plat disponible</p>
+                    ) : (
+                      menus.map((menu) => (
+                        <label key={menu.id}
+                          className={`flex items-center gap-3 px-4 py-3 border-b border-gray-100 cursor-pointer hover:bg-teal-light/50 ${
+                            dailyMenuIds.includes(menu.id) ? "bg-teal-light" : ""
+                          }`}>
+                          <input type="checkbox" checked={dailyMenuIds.includes(menu.id)}
+                            onChange={() => toggleMenuInDaily(menu.id)} className="w-4 h-4 text-teal-dark rounded" />
+                          <div className="flex-1 min-w-0">
+                            <span className="font-medium text-sm text-teal-dark">{menu.name}</span>
+                            <span className="text-xs text-gray-400 ml-2">{menu.category}</span>
+                          </div>
+                          {menu.price && <span className="text-xs text-gray-500">{menu.price}</span>}
+                        </label>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {uploadError && <p className="text-red-indo text-sm bg-red-50 p-3 rounded-lg">{uploadError}</p>}
+                <div className="flex gap-3 pt-2">
+                  <button type="submit" disabled={saving}
+                    className="bg-teal-dark hover:bg-teal-medium text-white px-6 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50">
+                    {saving ? "Enregistrement..." : editingDaily ? "Modifier" : "Ajouter"}
+                  </button>
+                  <button type="button" onClick={resetDailyForm}
+                    className="bg-gray-200 hover:bg-gray-300 text-gray-700 px-6 py-2 rounded-lg text-sm font-medium transition-colors">
+                    Annuler
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {dailyMenus.length === 0 ? (
+            <div className="text-center py-16 text-gray-400">
+              <p className="text-4xl mb-3">📅</p>
+              <p>Aucun menu du jour pour le moment</p>
+              <p className="text-sm mt-1">Ajoutez des menus pour les afficher dans le calendrier</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {dailyMenus.map((dm) => (
+                <div key={dm.id} className="bg-white rounded-xl shadow-sm p-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs bg-teal-light text-teal-dark px-2 py-0.5 rounded-full font-medium">
+                          {formatDateFr(dm.date)}
+                        </span>
+                      </div>
+                      <h3 className="font-semibold text-teal-dark mt-1">{dm.title}</h3>
+                      {dm.items.length > 0 && (
+                        <p className="text-xs text-gray-400 mt-1">
+                          {dm.items.map((i) => i.name).join(" • ")}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      <button onClick={() => startEditDaily(dm)}
+                        className="text-teal-dark hover:bg-teal-light px-3 py-1 rounded-lg text-sm transition-colors">Modifier</button>
+                      <button onClick={() => handleDeleteDaily(dm.id)}
                         className="text-red-indo hover:bg-red-50 px-3 py-1 rounded-lg text-sm transition-colors">Supprimer</button>
                     </div>
                   </div>

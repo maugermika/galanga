@@ -74,8 +74,49 @@ create policy "Authenticated users can insert menu set items"
 create policy "Authenticated users can delete menu set items"
   on menu_set_items for delete to authenticated using (true);
 
+-- 9. Table des menus du jour (calendrier)
+create table if not exists daily_menus (
+  id uuid default gen_random_uuid() primary key,
+  date date not null unique,
+  title text not null,
+  description text default '',
+  created_at timestamp with time zone default now()
+);
+
+-- 10. Table de liaison : plats dans un menu du jour
+create table if not exists daily_menu_items (
+  id uuid default gen_random_uuid() primary key,
+  daily_menu_id uuid references daily_menus(id) on delete cascade,
+  menu_id uuid references menus(id) on delete cascade
+);
+
+-- 11. RLS pour daily_menus et daily_menu_items
+alter table daily_menus enable row level security;
+alter table daily_menu_items enable row level security;
+
+create policy "Daily menus are publicly readable"
+  on daily_menus for select using (true);
+
+create policy "Daily menu items are publicly readable"
+  on daily_menu_items for select using (true);
+
+create policy "Authenticated users can insert daily menus"
+  on daily_menus for insert to authenticated with check (true);
+
+create policy "Authenticated users can update daily menus"
+  on daily_menus for update to authenticated using (true) with check (true);
+
+create policy "Authenticated users can delete daily menus"
+  on daily_menus for delete to authenticated using (true);
+
+create policy "Authenticated users can insert daily menu items"
+  on daily_menu_items for insert to authenticated with check (true);
+
+create policy "Authenticated users can delete daily menu items"
+  on daily_menu_items for delete to authenticated using (true);
+
 -- ============================================
--- 9. STORAGE : Policies pour le bucket menu-images
+-- 12. STORAGE : Policies pour le bucket menu-images
 -- Le bucket doit être créé manuellement dans Storage > New Bucket
 -- Nom : menu-images | Public : oui
 -- ============================================

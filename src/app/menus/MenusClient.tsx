@@ -1,18 +1,27 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import type { Menu, MenuSet } from "@/lib/supabase";
+import type { Menu, MenuSet, DailyMenu } from "@/lib/supabase";
 import MenuCard from "@/components/MenuCard";
 import Image from "next/image";
 
 type SetWithItems = MenuSet & { items: Menu[] };
+type DailyMenuWithItems = DailyMenu & { items: Menu[] };
+
+const MONTH_NAMES = [
+  "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
+  "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre",
+];
+const DAY_NAMES = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 
 export default function MenusClient({
   menus,
   sets,
+  dailyMenus = [],
 }: {
   menus: Menu[];
   sets: SetWithItems[];
+  dailyMenus?: DailyMenuWithItems[];
 }) {
   // Extract unique categories in logical order
   const categoryOrder = ["Entrées", "Plats", "Desserts"];
@@ -35,9 +44,48 @@ export default function MenusClient({
     "Tout",
     ...categories,
     ...(sets.length > 0 ? ["Menus Complets"] : []),
+    "Calendrier",
   ];
 
   const [activeTab, setActiveTab] = useState("Tout");
+
+  // Calendar state
+  const now = new Date();
+  const [calMonth, setCalMonth] = useState(now.getMonth());
+  const [calYear, setCalYear] = useState(now.getFullYear());
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+
+  const dailyMenuMap = useMemo(() => {
+    const map: Record<string, DailyMenuWithItems> = {};
+    for (const dm of dailyMenus) {
+      map[dm.date] = dm;
+    }
+    return map;
+  }, [dailyMenus]);
+
+  const calendarDays = useMemo(() => {
+    const firstDay = new Date(calYear, calMonth, 1);
+    let startDow = firstDay.getDay() - 1;
+    if (startDow < 0) startDow = 6;
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+
+    const days: (number | null)[] = [];
+    for (let i = 0; i < startDow; i++) days.push(null);
+    for (let d = 1; d <= daysInMonth; d++) days.push(d);
+    while (days.length % 7 !== 0) days.push(null);
+    return days;
+  }, [calMonth, calYear]);
+
+  function dateKey(day: number) {
+    return `${calYear}-${String(calMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
+  function formatDateFr(dateStr: string) {
+    const d = new Date(dateStr + "T00:00:00");
+    return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  }
+
+  const selectedDailyMenu = selectedDate ? dailyMenuMap[selectedDate] : null;
 
   const filteredMenus = useMemo(() => {
     if (activeTab === "Tout" || activeTab === "Menus Complets") return menus;
@@ -164,8 +212,117 @@ export default function MenusClient({
           </div>
         )}
 
+        {/* Calendrier */}
+        {activeTab === "Calendrier" && (
+          <div className="mb-12">
+            {/* Month navigation */}
+            <div className="flex items-center justify-center gap-4 mb-6">
+              <button
+                onClick={() => {
+                  if (calMonth === 0) { setCalMonth(11); setCalYear(calYear - 1); }
+                  else setCalMonth(calMonth - 1);
+                  setSelectedDate(null);
+                }}
+                className="p-2 rounded-lg hover:bg-white/80 text-teal-dark transition-colors"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
+              </button>
+              <h2 className="text-xl font-bold text-teal-dark min-w-[200px] text-center">
+                {MONTH_NAMES[calMonth]} {calYear}
+              </h2>
+              <button
+                onClick={() => {
+                  if (calMonth === 11) { setCalMonth(0); setCalYear(calYear + 1); }
+                  else setCalMonth(calMonth + 1);
+                  setSelectedDate(null);
+                }}
+                className="p-2 rounded-lg hover:bg-white/80 text-teal-dark transition-colors"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
+              </button>
+            </div>
+
+            {/* Calendar grid */}
+            <div className="bg-white rounded-xl shadow-md overflow-hidden">
+              <div className="grid grid-cols-7">
+                {DAY_NAMES.map((d) => (
+                  <div key={d} className="py-3 text-center text-xs font-bold text-teal-dark bg-cream border-b border-gray-100">
+                    {d}
+                  </div>
+                ))}
+                {calendarDays.map((day, i) => {
+                  if (day === null) return <div key={`e${i}`} className="py-4 bg-gray-50/50" />;
+                  const dk = dateKey(day);
+                  const hasMenu = !!dailyMenuMap[dk];
+                  const isToday = day === now.getDate() && calMonth === now.getMonth() && calYear === now.getFullYear();
+                  const isSelected = selectedDate === dk;
+                  return (
+                    <button
+                      key={dk}
+                      onClick={() => setSelectedDate(isSelected ? null : dk)}
+                      className={`relative py-4 text-center text-sm transition-colors border-b border-r border-gray-100 ${
+                        isSelected
+                          ? "bg-teal-dark text-white font-bold"
+                          : hasMenu
+                            ? "bg-teal-light/40 text-teal-dark font-semibold hover:bg-teal-light"
+                            : "text-gray-500 hover:bg-gray-50"
+                      }`}
+                    >
+                      <span className={isToday && !isSelected ? "underline decoration-red-indo decoration-2 underline-offset-4" : ""}>
+                        {day}
+                      </span>
+                      {hasMenu && (
+                        <span className={`absolute bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full ${isSelected ? "bg-white" : "bg-red-indo"}`} />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Selected day popup */}
+            {selectedDate && (
+              <div className="mt-6 bg-white rounded-xl shadow-md p-6 border-l-4 border-red-indo">
+                <h3 className="text-lg font-bold text-teal-dark capitalize mb-1">
+                  {formatDateFr(selectedDate)}
+                </h3>
+                {selectedDailyMenu ? (
+                  <>
+                    <p className="text-xl font-bold text-teal-dark mb-1">{selectedDailyMenu.title}</p>
+                    {selectedDailyMenu.description && (
+                      <p className="text-gray-600 text-sm mb-4">{selectedDailyMenu.description}</p>
+                    )}
+                    {selectedDailyMenu.items.length > 0 && (
+                      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
+                        {selectedDailyMenu.items.map((item) => (
+                          <MenuCard key={item.id} menu={item} />
+                        ))}
+                      </div>
+                    )}
+                    <a
+                      href={`https://wa.me/33749545047?text=${encodeURIComponent(
+                        `Bonjour ! Je souhaite commander le menu du ${formatDateFr(selectedDate)} : ${selectedDailyMenu.title}.`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 bg-[#25D366] hover:bg-[#1da851] text-white font-medium px-5 py-2.5 rounded-lg transition-colors"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="currentColor" className="w-5 h-5">
+                        <path d="M16.004 0h-.008C7.174 0 0 7.176 0 16c0 3.5 1.128 6.744 3.046 9.378L1.054 31.29l6.118-1.958A15.9 15.9 0 0 0 16.004 32C24.826 32 32 24.822 32 16S24.826 0 16.004 0zm9.342 22.616c-.392 1.098-1.94 2.01-3.172 2.276-.846.18-1.95.324-5.67-1.218-4.762-1.97-7.826-6.798-8.064-7.114-.228-.316-1.918-2.556-1.918-4.876 0-2.32 1.214-3.462 1.646-3.934.392-.428 1.03-.632 1.64-.632.198 0 .376.01.536.018.47.02.706.048 1.016.788.388.926 1.332 3.246 1.45 3.482.118.236.236.554.078.87-.148.326-.278.47-.514.742-.236.272-.46.48-.696.774-.216.256-.46.53-.196.998.264.46 1.174 1.936 2.522 3.136 1.734 1.542 3.194 2.02 3.648 2.246.354.178.776.138 1.05-.158.348-.376.778-.998 1.214-1.612.31-.44.702-.494 1.096-.336.398.148 2.522 1.19 2.954 1.408.432.216.72.326.826.504.108.178.108 1.028-.284 2.126z" />
+                      </svg>
+                      Commander ce menu
+                    </a>
+                  </>
+                ) : (
+                  <p className="text-gray-400 italic">Aucun menu prévu pour ce jour.</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Regular menus */}
-        {activeTab !== "Menus Complets" && (
+        {activeTab !== "Menus Complets" && activeTab !== "Calendrier" && (
           <>
             {Object.keys(groupedMenus).length === 0 ? (
               <div className="text-center py-20 text-gray-400">

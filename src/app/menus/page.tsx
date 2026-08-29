@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import type { Menu, MenuSet, MenuSetItem } from "@/lib/supabase";
+import type { Menu, MenuSet, MenuSetItem, DailyMenu, DailyMenuItem } from "@/lib/supabase";
 import MenusClient from "./MenusClient";
 
 export const revalidate = 0;
@@ -37,10 +37,35 @@ export default async function MenusPage() {
     }));
   }
 
+  const { data: dailyMenus } = await supabase
+    .from("daily_menus")
+    .select("*")
+    .order("date", { ascending: true });
+
+  let dailyMenusWithItems: (DailyMenu & { items: Menu[] })[] = [];
+
+  if (dailyMenus && dailyMenus.length > 0) {
+    const { data: dailyItems } = await supabase
+      .from("daily_menu_items")
+      .select("*, menu:menus(*)")
+      .in(
+        "daily_menu_id",
+        dailyMenus.map((d: DailyMenu) => d.id)
+      );
+
+    dailyMenusWithItems = (dailyMenus as DailyMenu[]).map((dm) => ({
+      ...dm,
+      items: ((dailyItems as DailyMenuItem[]) || [])
+        .filter((di) => di.daily_menu_id === dm.id && di.menu)
+        .map((di) => di.menu as Menu),
+    }));
+  }
+
   return (
     <MenusClient
       menus={(menus as Menu[]) || []}
       sets={setsWithItems}
+      dailyMenus={dailyMenusWithItems}
     />
   );
 }

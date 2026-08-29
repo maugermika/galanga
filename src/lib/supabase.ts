@@ -31,3 +31,18 @@ export type MenuSetItem = {
   menu_id: string;
   menu?: Menu;
 };
+
+export type DailyMenu = {
+  id: string;
+  date: string;
+  title: string;
+  description: string;
+  created_at: string;
+};
+
+export type DailyMenuItem = {
+  id: string;
+  daily_menu_id: string;
+  menu_id: string;
+  menu?: Menu;
+};
