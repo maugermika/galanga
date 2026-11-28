@@ -1,10 +1,22 @@
+import fs from "fs";
+import path from "path";
 import Image from "next/image";
 import Link from "next/link";
 import Gallery from "@/components/Gallery";
 
-const GALLERY_IMAGES = Array.from({ length: 26 }, (_, i) => `/gallery/galanga-${String(i + 1).padStart(2, "0")}.jpg`);
+function getGalleryImages() {
+  const dir = path.join(process.cwd(), "public", "gallery");
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((f) => /\.(jpe?g|png|webp)$/i.test(f))
+    .sort()
+    .map((f) => `/gallery/${f}`);
+}
 
 export default function Home() {
+  const galleryImages = getGalleryImages();
+
   return (
     <div>
       {/* Hero */}
@@ -33,7 +45,7 @@ export default function Home() {
       </section>
 
       {/* Auto-scrolling gallery */}
-      <Gallery images={GALLERY_IMAGES} />
+      {galleryImages.length > 0 && <Gallery images={galleryImages} />}
 
       {/* Features */}
       <section className="batik-bg py-16">
