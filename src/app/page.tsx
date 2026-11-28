@@ -23,15 +23,6 @@ export default function Home() {
             Savourez les saveurs authentiques de l&apos;Indonésie. Plats
             traditionnels préparés avec passion, à emporter.
           </p>
-        </div>
-      </section>
-
-      {/* Auto-scrolling gallery */}
-      <Gallery images={GALLERY_IMAGES} />
-
-      {/* CTA */}
-      <section className="bg-teal-dark text-white py-10">
-        <div className="text-center">
           <Link
             href="/menus"
             className="inline-block bg-red-indo hover:bg-red-700 text-white font-semibold px-8 py-3 rounded-lg transition-colors text-lg"
@@ -40,6 +31,9 @@ export default function Home() {
           </Link>
         </div>
       </section>
+
+      {/* Auto-scrolling gallery */}
+      <Gallery images={GALLERY_IMAGES} />
 
       {/* Features */}
       <section className="batik-bg py-16">
