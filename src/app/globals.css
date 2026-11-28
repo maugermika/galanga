@@ -25,6 +25,24 @@ html {
     drop-shadow(0 0 4px rgba(255, 255, 255, 0.2));
 }
 
+/* Auto-scrolling gallery */
+@keyframes scroll-gallery {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-scroll {
+  animation: scroll-gallery 60s linear infinite;
+}
+
+.animate-scroll:hover {
+  animation-play-state: paused;
+}
+
 /* Subtle batik pattern overlay */
 .batik-bg {
   position: relative;
